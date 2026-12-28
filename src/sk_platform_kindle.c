@@ -71,7 +71,44 @@ static struct {
     int key_fd_count;
     uint32_t keys_held;
     uint32_t keys_prev;
+    uint8_t contrast_mode;
+    uint8_t contrast_lut[256];
 } g_k;
+
+static void build_contrast_lut(uint8_t mode, uint8_t lut[256]) {
+    if (mode == 0) {
+        for (int i = 0; i < 256; i++) lut[i] = (uint8_t)i;
+        return;
+    }
+    if (mode == 1) {
+        for (int i = 0; i < 256; i++) {
+            int v = (i >= 240) ? 255 : (int)((i - 148) * 138 / 100 + 148);
+            if (v < 0) v = 0;
+            if (v > 255) v = 255;
+            lut[i] = (uint8_t)v;
+        }
+        return;
+    }
+    for (int i = 0; i < 256; i++) {
+        int v;
+        if (i >= 226) v = 255;
+        else if (i <= 82) v = 0;
+        else v = (int)((i - 150) * 195 / 100 + 150);
+        if (v < 0) v = 0;
+        if (v > 255) v = 255;
+        lut[i] = (uint8_t)v;
+    }
+}
+
+void sk_fb_set_contrast(uint8_t mode) {
+    if (mode > 2) mode = 0;
+    g_k.contrast_mode = mode;
+    build_contrast_lut(mode, g_k.contrast_lut);
+}
+
+uint8_t sk_fb_get_contrast(void) {
+    return g_k.contrast_mode;
+}
 
 static volatile sig_atomic_t g_sig_quit = 0;
 
@@ -227,6 +264,7 @@ static void fill_display_info(SK_DisplayInfo *info) {
 
 bool sk_platform_init(const SK_PlatformConfig *cfg, SK_DisplayInfo *out_info) {
     memset(&g_k, 0, sizeof(g_k));
+    build_contrast_lut(0, g_k.contrast_lut);
     g_k.fbfd = -1;
     g_k.touch.fd = -1;
     g_k.flip_180 = cfg->flip_180;
@@ -534,19 +572,25 @@ void sk_fb_blit_gray(const uint8_t *src, int src_w, int src_h, int src_stride,
     if (ry + rh > src_h) rh = src_h - ry;
     if (rw <= 0 || rh <= 0) return;
 
-    /* Fast path: native portrait 8bpp unflipped (exact row copy / inverted copy) */
+    /* Fast path: native portrait 8bpp unflipped (exact row copy / LUT / inverted copy) */
     if (g_k.bpp == 8 && g_k.is_portrait_fb && !g_k.flip_180) {
-        if (!g_k.inverted_gray) {
+        if (!g_k.inverted_gray && g_k.contrast_mode == 0) {
             for (int y = ry; y < ry + rh; y++) {
                 memcpy(g_k.fb + (size_t)y * (size_t)g_k.stride + (size_t)rx,
                        src + (size_t)y * (size_t)src_stride + (size_t)rx,
                        (size_t)rw);
             }
+        } else if (!g_k.inverted_gray) {
+            for (int y = ry; y < ry + rh; y++) {
+                uint8_t *dst = g_k.fb + (size_t)y * (size_t)g_k.stride + (size_t)rx;
+                const uint8_t *srow = src + (size_t)y * (size_t)src_stride + (size_t)rx;
+                for (int i = 0; i < rw; i++) dst[i] = g_k.contrast_lut[srow[i]];
+            }
         } else {
             for (int y = ry; y < ry + rh; y++) {
                 uint8_t *dst = g_k.fb + (size_t)y * (size_t)g_k.stride + (size_t)rx;
                 const uint8_t *srow = src + (size_t)y * (size_t)src_stride + (size_t)rx;
-                for (int i = 0; i < rw; i++) dst[i] = (uint8_t)(255u - srow[i]);
+                for (int i = 0; i < rw; i++) dst[i] = (uint8_t)(255u - g_k.contrast_lut[srow[i]]);
             }
         }
         return;
@@ -558,7 +602,8 @@ void sk_fb_blit_gray(const uint8_t *src, int src_w, int src_h, int src_stride,
             uint32_t *dst = (uint32_t *)(g_k.fb + (size_t)y * (size_t)g_k.stride) + rx;
             const uint8_t *srow = src + (size_t)y * (size_t)src_stride + (size_t)rx;
             for (int i = 0; i < rw; i++) {
-                uint8_t g = g_k.inverted_gray ? (uint8_t)(255u - srow[i]) : srow[i];
+                uint8_t gv = g_k.contrast_lut[srow[i]];
+                uint8_t g = g_k.inverted_gray ? (uint8_t)(255u - gv) : gv;
                 dst[i] = 0xFF000000u | ((uint32_t)g << 16) | ((uint32_t)g << 8) | g;
             }
         }
@@ -571,7 +616,7 @@ void sk_fb_blit_gray(const uint8_t *src, int src_w, int src_h, int src_stride,
         for (int x = rx; x < rx + rw; x++) {
             int fx, fy;
             portrait_to_native_px(x, y, &fx, &fy);
-            put_native_px(fx, fy, srow[x]);
+            put_native_px(fx, fy, g_k.contrast_lut[srow[x]]);
         }
     }
 }
@@ -636,6 +681,92 @@ const char *sk_storage_file(const char *filename, char *buf, int buf_size) {
         snprintf(buf, (size_t)buf_size, "/tmp/%s", filename);
     }
     return buf;
+}
+
+static bool lipc_get_int(const char *service, const char *prop, int *out_val) {
+    char cmd[160];
+    snprintf(cmd, sizeof(cmd), "lipc-get-prop %s %s 2>/dev/null", service, prop);
+    FILE *p = popen(cmd, "r");
+    if (!p) return false;
+    char buf[64] = {0};
+    bool got = (fgets(buf, sizeof(buf), p) != NULL);
+    int rc = pclose(p);
+    if (!got || rc != 0) return false;
+    char *s = buf;
+    while (*s == ' ' || *s == '\t') s++;
+    if (*s == '\0' || *s == '\n' || *s == '\r') return false;
+    char *end = NULL;
+    long v = strtol(s, &end, 10);
+    if (end == s) return false;
+    while (*end == ' ' || *end == '\t' || *end == '\r' || *end == '\n') end++;
+    if (*end != '\0') return false;
+    *out_val = (int)v;
+    return true;
+}
+
+static bool lipc_set_int(const char *service, const char *prop, int val) {
+    char cmd[160];
+    snprintf(cmd, sizeof(cmd), "lipc-set-prop -i %s %s %d >/dev/null 2>&1", service, prop, val);
+    if (system(cmd) == 0) return true;
+    snprintf(cmd, sizeof(cmd), "lipc-set-prop %s %s %d >/dev/null 2>&1", service, prop, val);
+    return (system(cmd) == 0);
+}
+
+void sk_hw_probe(SK_HwState *out) {
+    memset(out, 0, sizeof(*out));
+    int v = 0, mx = 0;
+
+    if (lipc_get_int("com.lab126.powerd", "flIntensity", &v) && v >= 0) {
+        out->has_brightness = true;
+        if (!lipc_get_int("com.lab126.powerd", "flMaxIntensity", &mx) || mx <= 0) mx = 24;
+        if (v > mx) mx = v;
+        out->brightness = v;
+        out->brightness_max = mx;
+    }
+
+    const char *amber_keys[2] = { "currentAmberLevel", "schedAmberLevel" };
+    for (int i = 0; i < 2; i++) {
+        if (lipc_get_int("com.lab126.powerd", amber_keys[i], &v) && v >= 0) {
+            out->has_warmth = true;
+            snprintf(out->warmth_prop, sizeof(out->warmth_prop), "%s", amber_keys[i]);
+            if (!lipc_get_int("com.lab126.powerd", "maxAmberLevel", &mx) || mx <= 0) mx = 24;
+            if (v > mx) mx = v;
+            out->warmth = v;
+            out->warmth_max = mx;
+            break;
+        }
+    }
+
+    if (lipc_get_int("com.lab126.cmd", "wirelessEnable", &v) && (v == 0 || v == 1)) {
+        out->has_airplane = true;
+        out->airplane_on = (v == 0);
+    }
+}
+
+bool sk_hw_set_brightness(SK_HwState *hw, int val) {
+    if (!hw || !hw->has_brightness) return false;
+    if (val < 0) val = 0;
+    if (val > hw->brightness_max) val = hw->brightness_max;
+    if (!lipc_set_int("com.lab126.powerd", "flIntensity", val)) return false;
+    hw->brightness = val;
+    return true;
+}
+
+bool sk_hw_set_warmth(SK_HwState *hw, int val) {
+    if (!hw || !hw->has_warmth || !hw->warmth_prop[0]) return false;
+    if (val < 0) val = 0;
+    if (val > hw->warmth_max) val = hw->warmth_max;
+    if (!lipc_set_int("com.lab126.powerd", hw->warmth_prop, val)) return false;
+    hw->warmth = val;
+    return true;
+}
+
+bool sk_hw_set_airplane(SK_HwState *hw, bool on) {
+    if (!hw || !hw->has_airplane) return false;
+    int wire = on ? 0 : 1;
+    if (!lipc_set_int("com.lab126.cmd", "wirelessEnable", wire)) return false;
+    hw->airplane_on = on;
+    return true;
 }
 
 const char *sk_platform_script_name(void) {

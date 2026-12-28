@@ -99,6 +99,30 @@ void sk_fb_refresh(const SK_Rect *rects, int count, SK_RefreshMode mode, bool wa
 void sk_fb_full_refresh(const uint8_t *src, int src_w, int src_h, int src_stride,
                         SK_RefreshMode mode);
 
+/* Software UI contrast LUT applied at blit time: 0=Normal, 1=Alto, 2=Máximo */
+void    sk_fb_set_contrast(uint8_t mode);
+uint8_t sk_fb_get_contrast(void);
+
+/* Real Kindle hardware controls via com.lab126.powerd / com.lab126.cmd (LIPC) */
+typedef struct {
+    bool has_brightness;
+    int  brightness;       /* 0..brightness_max */
+    int  brightness_max;
+
+    bool has_warmth;
+    int  warmth;           /* 0..warmth_max */
+    int  warmth_max;
+    char warmth_prop[32];  /* Runtime-detected LIPC property name */
+
+    bool has_airplane;
+    bool airplane_on;      /* true = wirelessEnable == 0 */
+} SK_HwState;
+
+void sk_hw_probe(SK_HwState *out);
+bool sk_hw_set_brightness(SK_HwState *hw, int val);
+bool sk_hw_set_warmth(SK_HwState *hw, int val);
+bool sk_hw_set_airplane(SK_HwState *hw, bool on);
+
 void sk_platform_dump_frame(const char *name, const uint8_t *buf, int w, int h, int stride);
 bool sk_platform_is_kindle(void);
 const char *sk_storage_file(const char *filename, char *buf, int buf_size);

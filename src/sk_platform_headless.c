@@ -17,10 +17,50 @@ static struct {
     const char *script_name;
     uint8_t *fb;
     int refresh_count;
+    uint8_t contrast_mode;
+    uint8_t contrast_lut[256];
 } g_h;
+
+static void build_contrast_lut(uint8_t mode, uint8_t lut[256]) {
+    if (mode == 0) {
+        for (int i = 0; i < 256; i++) lut[i] = (uint8_t)i;
+        return;
+    }
+    if (mode == 1) {
+        /* Alto: crisp paper white lift + 1.38x ink contrast */
+        for (int i = 0; i < 256; i++) {
+            int v = (i >= 240) ? 255 : (int)((i - 148) * 138 / 100 + 148);
+            if (v < 0) v = 0;
+            if (v > 255) v = 255;
+            lut[i] = (uint8_t)v;
+        }
+        return;
+    }
+    /* Máximo: strong high-contrast curve for bright light / DU / DU4 */
+    for (int i = 0; i < 256; i++) {
+        int v;
+        if (i >= 226) v = 255;
+        else if (i <= 82) v = 0;
+        else v = (int)((i - 150) * 195 / 100 + 150);
+        if (v < 0) v = 0;
+        if (v > 255) v = 255;
+        lut[i] = (uint8_t)v;
+    }
+}
+
+void sk_fb_set_contrast(uint8_t mode) {
+    if (mode > 2) mode = 0;
+    g_h.contrast_mode = mode;
+    build_contrast_lut(mode, g_h.contrast_lut);
+}
+
+uint8_t sk_fb_get_contrast(void) {
+    return g_h.contrast_mode;
+}
 
 bool sk_platform_init(const SK_PlatformConfig *cfg, SK_DisplayInfo *out_info) {
     memset(&g_h, 0, sizeof(g_h));
+    build_contrast_lut(0, g_h.contrast_lut);
     g_h.w = (cfg->headless_w > 0) ? cfg->headless_w : 1072;
     g_h.h = (cfg->headless_h > 0) ? cfg->headless_h : 1448;
     g_h.flip_180 = cfg->flip_180;
@@ -89,10 +129,18 @@ void sk_fb_blit_gray(const uint8_t *src, int src_w, int src_h, int src_stride,
     if (ry + rh > src_h) rh = src_h - ry;
     if (rw <= 0 || rh <= 0) return;
 
-    for (int y = ry; y < ry + rh; y++) {
-        memcpy(g_h.fb + (size_t)y * (size_t)g_h.w + (size_t)rx,
-               src + (size_t)y * (size_t)src_stride + (size_t)rx,
-               (size_t)rw);
+    if (g_h.contrast_mode == 0) {
+        for (int y = ry; y < ry + rh; y++) {
+            memcpy(g_h.fb + (size_t)y * (size_t)g_h.w + (size_t)rx,
+                   src + (size_t)y * (size_t)src_stride + (size_t)rx,
+                   (size_t)rw);
+        }
+    } else {
+        for (int y = ry; y < ry + rh; y++) {
+            uint8_t *dst = g_h.fb + (size_t)y * (size_t)g_h.w + (size_t)rx;
+            const uint8_t *srow = src + (size_t)y * (size_t)src_stride + (size_t)rx;
+            for (int x = 0; x < rw; x++) dst[x] = g_h.contrast_lut[srow[x]];
+        }
     }
 }
 
@@ -119,10 +167,51 @@ void sk_platform_dump_frame(const char *name, const uint8_t *buf, int w, int h, 
     }
     fprintf(f, "P5\n%d %d\n255\n", w, h);
     for (int y = 0; y < h; y++) {
-        fwrite(buf + (size_t)y * (size_t)stride, 1, (size_t)w, f);
+        const uint8_t *row = buf + (size_t)y * (size_t)stride;
+        if (g_h.contrast_mode == 0) {
+            fwrite(row, 1, (size_t)w, f);
+        } else {
+            for (int x = 0; x < w; x++) fputc(g_h.contrast_lut[row[x]], f);
+        }
     }
     fclose(f);
     fprintf(stderr, "[HOST] Dumped %s (%dx%d)\n", path, w, h);
+}
+
+/* Simulated values strictly for headless PC UI previews (never used on Kindle) */
+void sk_hw_probe(SK_HwState *out) {
+    memset(out, 0, sizeof(*out));
+    out->has_brightness = true;
+    out->brightness = 14;
+    out->brightness_max = 24;
+    out->has_warmth = true;
+    out->warmth = 8;
+    out->warmth_max = 24;
+    snprintf(out->warmth_prop, sizeof(out->warmth_prop), "currentAmberLevel");
+    out->has_airplane = true;
+    out->airplane_on = false;
+}
+
+bool sk_hw_set_brightness(SK_HwState *hw, int val) {
+    if (!hw || !hw->has_brightness) return false;
+    if (val < 0) val = 0;
+    if (val > hw->brightness_max) val = hw->brightness_max;
+    hw->brightness = val;
+    return true;
+}
+
+bool sk_hw_set_warmth(SK_HwState *hw, int val) {
+    if (!hw || !hw->has_warmth) return false;
+    if (val < 0) val = 0;
+    if (val > hw->warmth_max) val = hw->warmth_max;
+    hw->warmth = val;
+    return true;
+}
+
+bool sk_hw_set_airplane(SK_HwState *hw, bool on) {
+    if (!hw || !hw->has_airplane) return false;
+    hw->airplane_on = on;
+    return true;
 }
 
 bool sk_platform_is_kindle(void) {
