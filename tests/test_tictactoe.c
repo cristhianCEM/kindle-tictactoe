@@ -289,6 +289,18 @@ static void test_save_load_roundtrip(void) {
     fwrite("BAD!", 1, 4, f);
     fclose(f);
     CHECK(!tt_load_game(&g2, path));
+
+    /* Corrupted queue index (>= 9) inside valid-sized save must be rejected */
+    CHECK(tt_save_game(&g1, path));
+    f = fopen(path, "r+b");
+    CHECK(f);
+    /* Offset of queue[0][0] in TT_SaveBlob: 4+4+6+9 = 23 */
+    fseek(f, 23, SEEK_SET);
+    unsigned char bad_cell = 99;
+    fwrite(&bad_cell, 1, 1, f);
+    fclose(f);
+    CHECK(!tt_load_game(&g2, path));
+
     remove(path);
 
     printf("[OK] test_save_load_roundtrip\n");

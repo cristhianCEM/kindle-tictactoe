@@ -89,6 +89,26 @@ bool tt_load_game(TT_Game *g, const char *path) {
     if (rd != sizeof(blob)) return false;
     if (blob.magic != TT_SAVE_MAGIC || blob.version != TT_SAVE_VERSION) return false;
 
+    for (int i = 0; i < TT_CELLS; i++) {
+        if (blob.board[i] > TT_O) return false;
+    }
+    if (blob.phase > TT_PHASE_DRAW || blob.winner > TT_O) return false;
+    if (blob.mode == TT_MODE_INFINITE) {
+        bool seen[TT_CELLS] = { false };
+        for (int p = 0; p < 2; p++) {
+            if (blob.qcount[p] > TT_INF_MAX_Q) return false;
+            uint8_t mark = (uint8_t)(p + 1);
+            for (int i = 0; i < blob.qcount[p]; i++) {
+                uint8_t c = blob.queue[p][i];
+                if (c >= TT_CELLS || seen[c] || blob.board[c] != mark) return false;
+                seen[c] = true;
+            }
+        }
+    }
+    for (int i = 0; i < 3; i++) {
+        if (blob.win_line[i] >= TT_CELLS) return false;
+    }
+
     g->active = (blob.active != 0);
     g->mode = (blob.mode <= TT_MODE_INFINITE) ? (TT_Mode)blob.mode : TT_MODE_NORMAL;
     g->rival = (blob.rival <= TT_RIVAL_2P) ? (TT_Rival)blob.rival : TT_RIVAL_AI;
@@ -98,17 +118,15 @@ bool tt_load_game(TT_Game *g, const char *path) {
     memcpy(g->board, blob.board, sizeof(g->board));
     memcpy(g->queue, blob.queue, sizeof(g->queue));
     memcpy(g->qcount, blob.qcount, sizeof(g->qcount));
-    for (int p = 0; p < 2; p++) {
-        if (g->qcount[p] > TT_INF_MAX_Q) g->qcount[p] = 0;
-    }
     g->turn = (blob.turn == TT_O) ? TT_O : TT_X;
-    g->phase = (blob.phase <= TT_PHASE_DRAW) ? (TT_Phase)blob.phase : TT_PHASE_PLAYING;
-    g->winner = (blob.winner <= TT_O) ? (TT_Mark)blob.winner : TT_EMPTY;
+    g->phase = (TT_Phase)blob.phase;
+    g->winner = (TT_Mark)blob.winner;
     memcpy(g->win_line, blob.win_line, sizeof(g->win_line));
     g->moves = (blob.moves >= 0) ? blob.moves : 0;
     g->last_move = (blob.last_move >= 0 && blob.last_move < TT_CELLS) ? blob.last_move : -1;
     g->last_vanished = (blob.last_vanished >= 0 && blob.last_vanished < TT_CELLS) ? blob.last_vanished : -1;
     g->hint_cell = -1;
+    g->moves_since_clean = 0;
     g->undo_len = 0;
 
     g->opts = blob.opts;
