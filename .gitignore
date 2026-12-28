@@ -1,0 +1,9 @@
+build/
+dist/
+*.o
+*.exe
+*.pdb
+*.tmp
+.kindle_tictactoe_save
+__pycache__/
+*.pyc
