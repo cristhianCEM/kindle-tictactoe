@@ -523,12 +523,31 @@ void sk_round_rect_dashed(SK_Canvas *c, int x, int y, int w, int h, int radius, 
 void sk_fill_circle(SK_Canvas *c, int cx, int cy, int r, uint8_t gray) {
     if (r <= 0) return;
     float rf = (float)r;
-    for (int yy = cy - r - 1; yy <= cy + r + 1; yy++) {
-        for (int xx = cx - r - 1; xx <= cx + r + 1; xx++) {
+    float outer = rf + 0.5f;
+    float inner = rf - 0.5f;
+    float outer2 = outer * outer;
+    float inner2 = (inner > 0.0f) ? inner * inner : 0.0f;
+
+    int y0 = cy - r - 1; if (y0 < 0) y0 = 0;
+    int y1 = cy + r + 1; if (y1 >= c->h) y1 = c->h - 1;
+    int x0 = cx - r - 1; if (x0 < 0) x0 = 0;
+    int x1 = cx + r + 1; if (x1 >= c->w) x1 = c->w - 1;
+
+    for (int yy = y0; yy <= y1; yy++) {
+        float dy = (float)yy + 0.5f - (float)cy;
+        float dy2 = dy * dy;
+        uint8_t *row = c->curr + (size_t)yy * (size_t)c->w;
+        for (int xx = x0; xx <= x1; xx++) {
             float dx = (float)xx + 0.5f - (float)cx;
-            float dy = (float)yy + 0.5f - (float)cy;
-            float a = clamp01(rf + 0.5f - sqrtf(dx * dx + dy * dy));
-            if (a > 0.0f) sk_blend_px(c, xx, yy, gray, (uint8_t)lroundf(a * 255.0f));
+            float d2 = dx * dx + dy2;
+            if (d2 >= outer2) continue;
+            if (d2 <= inner2) { row[xx] = gray; continue; }
+            float a = clamp01(outer - sqrtf(d2));
+            if (a > 0.0f) {
+                uint32_t bg = row[xx];
+                uint32_t al = (uint32_t)lroundf(a * 255.0f);
+                row[xx] = (uint8_t)((bg * (255u - al) + (uint32_t)gray * al + 127u) / 255u);
+            }
         }
     }
 }
@@ -537,38 +556,82 @@ void sk_circle_outline(SK_Canvas *c, int cx, int cy, int r, int t, uint8_t gray)
     if (r <= 0 || t <= 0) return;
     float rf = (float)r;
     float tf = (float)t;
-    for (int yy = cy - r - 2; yy <= cy + r + 2; yy++) {
-        for (int xx = cx - r - 2; xx <= cx + r + 2; xx++) {
+    float outer = rf + 0.5f;
+    float outer_in = rf - 0.5f;
+    float inner_out = rf - tf + 0.5f;
+    float inner = rf - tf - 0.5f;
+    float outer2 = outer * outer;
+    float outer_in2 = (outer_in > 0.0f) ? outer_in * outer_in : 0.0f;
+    float inner_out2 = (inner_out > 0.0f) ? inner_out * inner_out : -1.0f;
+    float inner2 = (inner > 0.0f) ? inner * inner : -1.0f;
+
+    int y0 = cy - r - 2; if (y0 < 0) y0 = 0;
+    int y1 = cy + r + 2; if (y1 >= c->h) y1 = c->h - 1;
+    int x0 = cx - r - 2; if (x0 < 0) x0 = 0;
+    int x1 = cx + r + 2; if (x1 >= c->w) x1 = c->w - 1;
+
+    for (int yy = y0; yy <= y1; yy++) {
+        float dy = (float)yy + 0.5f - (float)cy;
+        float dy2 = dy * dy;
+        uint8_t *row = c->curr + (size_t)yy * (size_t)c->w;
+        for (int xx = x0; xx <= x1; xx++) {
             float dx = (float)xx + 0.5f - (float)cx;
-            float dy = (float)yy + 0.5f - (float)cy;
-            float d = sqrtf(dx * dx + dy * dy);
-            float a = clamp01(rf + 0.5f - d) - clamp01(rf - tf + 0.5f - d);
-            if (a > 0.0f) sk_blend_px(c, xx, yy, gray, (uint8_t)lroundf(a * 255.0f));
+            float d2 = dx * dx + dy2;
+            if (d2 >= outer2 || d2 <= inner2) continue;
+            if (d2 <= outer_in2 && d2 >= inner_out2) { row[xx] = gray; continue; }
+            float d = sqrtf(d2);
+            float a = clamp01(outer - d) - clamp01(inner_out - d);
+            if (a > 0.0f) {
+                uint32_t bg = row[xx];
+                uint32_t al = (uint32_t)lroundf(a * 255.0f);
+                row[xx] = (uint8_t)((bg * (255u - al) + (uint32_t)gray * al + 127u) / 255u);
+            }
         }
     }
 }
 
 void sk_line_aa(SK_Canvas *c, float x0, float y0, float x1, float y1, float width, uint8_t gray) {
     float r = width * 0.5f;
-    float minx = (x0 < x1 ? x0 : x1) - r - 1.5f;
-    float maxx = (x0 > x1 ? x0 : x1) + r + 1.5f;
-    float miny = (y0 < y1 ? y0 : y1) - r - 1.5f;
-    float maxy = (y0 > y1 ? y0 : y1) + r + 1.5f;
+    float outer = r + 0.5f;
+    float inner = r - 0.5f;
+    float outer2 = outer * outer;
+    float inner2 = (inner > 0.0f) ? inner * inner : 0.0f;
+
+    int minx = (int)floorf((x0 < x1 ? x0 : x1) - r - 1.5f);
+    int maxx = (int)ceilf((x0 > x1 ? x0 : x1) + r + 1.5f);
+    int miny = (int)floorf((y0 < y1 ? y0 : y1) - r - 1.5f);
+    int maxy = (int)ceilf((y0 > y1 ? y0 : y1) + r + 1.5f);
+    if (minx < 0) minx = 0;
+    if (miny < 0) miny = 0;
+    if (maxx >= c->w) maxx = c->w - 1;
+    if (maxy >= c->h) maxy = c->h - 1;
+
     float vx = x1 - x0, vy = y1 - y0;
     float vlen2 = vx * vx + vy * vy;
+    float inv_vlen2 = (vlen2 > 1e-6f) ? (1.0f / vlen2) : 0.0f;
 
-    for (int yy = (int)floorf(miny); yy <= (int)ceilf(maxy); yy++) {
-        for (int xx = (int)floorf(minx); xx <= (int)ceilf(maxx); xx++) {
+    for (int yy = miny; yy <= maxy; yy++) {
+        float py = (float)yy + 0.5f;
+        float dy0 = (py - y0) * vy;
+        uint8_t *row = c->curr + (size_t)yy * (size_t)c->w;
+        for (int xx = minx; xx <= maxx; xx++) {
             float px = (float)xx + 0.5f;
-            float py = (float)yy + 0.5f;
-            float t = (vlen2 > 1e-6f) ? ((px - x0) * vx + (py - y0) * vy) / vlen2 : 0.0f;
+            float t = ((px - x0) * vx + dy0) * inv_vlen2;
             if (t < 0.0f) t = 0.0f;
-            if (t > 1.0f) t = 1.0f;
+            else if (t > 1.0f) t = 1.0f;
             float cx = x0 + t * vx;
             float cy = y0 + t * vy;
-            float d = sqrtf((px - cx) * (px - cx) + (py - cy) * (py - cy));
-            float a = clamp01(r + 0.5f - d);
-            if (a > 0.0f) sk_blend_px(c, xx, yy, gray, (uint8_t)lroundf(a * 255.0f));
+            float dx = px - cx;
+            float dy = py - cy;
+            float d2 = dx * dx + dy * dy;
+            if (d2 >= outer2) continue;
+            if (d2 <= inner2) { row[xx] = gray; continue; }
+            float a = clamp01(outer - sqrtf(d2));
+            if (a > 0.0f) {
+                uint32_t bg = row[xx];
+                uint32_t al = (uint32_t)lroundf(a * 255.0f);
+                row[xx] = (uint8_t)((bg * (255u - al) + (uint32_t)gray * al + 127u) / 255u);
+            }
         }
     }
 }
