@@ -29,6 +29,7 @@ EMBED_FONT_C = os.path.join(BUILD_DIR, "sk_font_data.c")
 
 CORE_SRCS = [
     "src/sk_gfx.c",
+    "src/sk_quick.c",
     "src/tt_game.c",
     "src/tt_save.c",
     "src/tt_ui.c",
@@ -169,6 +170,7 @@ def run_tests() -> None:
         ("1072x1448", "victory_view", "victory_view"),
         ("1072x1448", "game_menu", "game_menu"),
         ("1072x1448", "options", "options"),
+        ("1072x1448", "quick_settings", "quick_settings"),
         ("1072x1448", "du_mode", "du_mode"),
         ("1236x1648", "pw5_infinite", "game_infinite"),
         ("600x800",   "basic_infinite", "game_infinite"),

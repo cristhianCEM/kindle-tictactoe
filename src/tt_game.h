@@ -70,6 +70,7 @@ typedef struct {
     uint8_t flip_180;       /* 0 = normal portrait, 1 = flipped 180 deg */
     uint8_t next_alt_human; /* TT_X or TT_O for next alternating vs-AI round */
     uint8_t next_alt_p2;    /* TT_X or TT_O for next alternating 2P round */
+    uint8_t contrast_mode;  /* 0 = Normal, 1 = Alto, 2 = Máximo */
 } TT_Options;
 
 typedef struct {

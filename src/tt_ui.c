@@ -262,8 +262,10 @@ void tt_ui_layout(TT_Layout *l, int w, int h) {
     for (int i = 0; i < 6; i++) {
         l->o_rows[i] = (SK_Rect){ pad_x, oy + i * (orow_h + ogap), inner_w, orow_h };
     }
-    int util_y = oy + 6 * (orow_h + ogap) + sc(42, 1448, h);
-    l->o_clean_screen = (SK_Rect){ pad_x, util_y, inner_w, sc(96, 1448, h) };
+    int util_y = oy + 6 * (orow_h + ogap) + sc(38, 1448, h);
+    int util_h = sc(92, 1448, h);
+    l->o_quick_btn = (SK_Rect){ pad_x, util_y, inner_w, util_h };
+    l->o_clean_screen = (SK_Rect){ pad_x, util_y + util_h + sc(18, 1448, h), inner_w, util_h };
 }
 
 void tt_ui_init(TT_UI *ui, int w, int h) {
@@ -909,8 +911,14 @@ static void render_options(SK_Canvas *c, const TT_UI *ui, const TT_Game *g) {
                   rr.y + (rr.h - pill_h) / 2, pill_w, pill_h, vals[i], font_sc(20, l->h), false);
     }
 
+    draw_button(c, l->o_quick_btn, "LUZ FRONTAL, ÁMBAR, CONTRASTE Y MODO AVIÓN",
+                font_sc(22, l->h), true, true, sc(16, 1072, l->w));
     draw_button(c, l->o_clean_screen, "LIMPIAR PANTALLA (GC16 ANTI-GHOSTING)",
-                font_sc(24, l->h), true, true, sc(16, 1072, l->w));
+                font_sc(22, l->h), false, true, sc(16, 1072, l->w));
+    sk_text_draw_aligned(c, l->pad_x, l->o_clean_screen.y + l->o_clean_screen.h + sc(26, 1448, l->h),
+                         l->w - l->pad_x * 2, sc(32, 1448, l->h),
+                         "Consejo: desliza hacia abajo desde el borde superior en cualquier pantalla",
+                         font_sc(19, l->h), false, COL_GRAY_DIM, SK_ALIGN_CENTER);
 }
 
 void tt_ui_render(SK_Canvas *c, const TT_UI *ui, const TT_Game *g) {
@@ -920,6 +928,9 @@ void tt_ui_render(SK_Canvas *c, const TT_UI *ui, const TT_Game *g) {
         case TT_SCREEN_OPTIONS: render_options(c, ui, g); break;
         default:                render_title(c, ui, g); break;
     }
+    sk_fill_round_rect(c, (c->w - sc(76, 1072, c->w)) / 2, sc(4, 1448, c->h),
+                       sc(76, 1072, c->w), sc(5, 1448, c->h) < 3 ? 3 : sc(5, 1448, c->h),
+                       2, 0xB8);
 }
 
 /* ---------- Input Handling ---------- */
@@ -1101,6 +1112,9 @@ static TT_Action handle_tap_options(TT_UI *ui, TT_Game *g, int x, int y) {
     if (hit(l->o_rows[5], x, y)) {
         g->opts.flip_180 = (uint8_t)(g->opts.flip_180 ? 0 : 1);
         return TT_ACT_FLIP_180;
+    }
+    if (hit(l->o_quick_btn, x, y)) {
+        return TT_ACT_OPEN_QUICK;
     }
     if (hit(l->o_clean_screen, x, y)) {
         return TT_ACT_FORCE_CLEAR;

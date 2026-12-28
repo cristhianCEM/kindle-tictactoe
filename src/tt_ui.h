@@ -29,6 +29,7 @@ typedef enum {
     TT_ACT_HINT,
     TT_ACT_SWITCH_MODE,
     TT_ACT_SAVE,
+    TT_ACT_OPEN_QUICK,
     TT_ACT_FLIP_180,
     TT_ACT_QUIT
 } TT_Action;
@@ -78,6 +79,7 @@ typedef struct {
     /* Options screen */
     SK_Rect o_back;
     SK_Rect o_rows[6];
+    SK_Rect o_quick_btn;
     SK_Rect o_clean_screen;
 } TT_Layout;
 

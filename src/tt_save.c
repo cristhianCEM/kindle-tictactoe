@@ -4,7 +4,44 @@
 #include <string.h>
 
 #define TT_SAVE_MAGIC   0x4B545431u /* "KTT1" */
-#define TT_SAVE_VERSION 1u
+#define TT_SAVE_VERSION 2u
+
+typedef struct {
+    uint8_t human_side;
+    uint8_t p2_starter;
+    uint8_t refresh_mode;
+    uint8_t inf_label_mode;
+    uint8_t highlight_last;
+    uint8_t flip_180;
+    uint8_t next_alt_human;
+    uint8_t next_alt_p2;
+} TT_OptionsV1;
+
+typedef struct {
+    uint32_t magic;
+    uint32_t version;
+    uint8_t active;
+    uint8_t mode;
+    uint8_t rival;
+    uint8_t diff;
+    uint8_t human_mark;
+    uint8_t starter;
+    uint8_t board[TT_CELLS];
+    uint8_t queue[2][TT_INF_MAX_Q];
+    uint8_t qcount[2];
+    uint8_t turn;
+    uint8_t phase;
+    uint8_t winner;
+    uint8_t win_line[3];
+    int32_t moves;
+    int32_t last_move;
+    int32_t last_vanished;
+    TT_OptionsV1 opts;
+    TT_Score score_ai_normal[4];
+    TT_Score score_ai_inf[4];
+    TT_Score score_2p_normal;
+    TT_Score score_2p_inf;
+} TT_SaveBlobV1;
 
 typedef struct {
     uint32_t magic;
@@ -84,10 +121,48 @@ bool tt_load_game(TT_Game *g, const char *path) {
     if (!f) return false;
 
     TT_SaveBlob blob;
+    memset(&blob, 0, sizeof(blob));
     size_t rd = fread(&blob, 1, sizeof(blob), f);
     fclose(f);
-    if (rd != sizeof(blob)) return false;
-    if (blob.magic != TT_SAVE_MAGIC || blob.version != TT_SAVE_VERSION) return false;
+    if (rd < sizeof(uint32_t) * 2 || blob.magic != TT_SAVE_MAGIC) return false;
+    if (blob.version == 1u && rd == sizeof(TT_SaveBlobV1)) {
+        TT_SaveBlobV1 v1;
+        memcpy(&v1, &blob, sizeof(v1));
+        memset(&blob, 0, sizeof(blob));
+        blob.magic = v1.magic;
+        blob.version = TT_SAVE_VERSION;
+        blob.active = v1.active;
+        blob.mode = v1.mode;
+        blob.rival = v1.rival;
+        blob.diff = v1.diff;
+        blob.human_mark = v1.human_mark;
+        blob.starter = v1.starter;
+        memcpy(blob.board, v1.board, sizeof(blob.board));
+        memcpy(blob.queue, v1.queue, sizeof(blob.queue));
+        memcpy(blob.qcount, v1.qcount, sizeof(blob.qcount));
+        blob.turn = v1.turn;
+        blob.phase = v1.phase;
+        blob.winner = v1.winner;
+        memcpy(blob.win_line, v1.win_line, sizeof(blob.win_line));
+        blob.moves = v1.moves;
+        blob.last_move = v1.last_move;
+        blob.last_vanished = v1.last_vanished;
+        blob.opts.human_side = v1.opts.human_side;
+        blob.opts.p2_starter = v1.opts.p2_starter;
+        blob.opts.refresh_mode = v1.opts.refresh_mode;
+        blob.opts.inf_label_mode = v1.opts.inf_label_mode;
+        blob.opts.highlight_last = v1.opts.highlight_last;
+        blob.opts.flip_180 = v1.opts.flip_180;
+        blob.opts.next_alt_human = v1.opts.next_alt_human;
+        blob.opts.next_alt_p2 = v1.opts.next_alt_p2;
+        blob.opts.contrast_mode = 0;
+        memcpy(blob.score_ai_normal, v1.score_ai_normal, sizeof(blob.score_ai_normal));
+        memcpy(blob.score_ai_inf, v1.score_ai_inf, sizeof(blob.score_ai_inf));
+        blob.score_2p_normal = v1.score_2p_normal;
+        blob.score_2p_inf = v1.score_2p_inf;
+    } else if (blob.version != TT_SAVE_VERSION || rd != sizeof(blob)) {
+        return false;
+    }
 
     for (int i = 0; i < TT_CELLS; i++) {
         if (blob.board[i] > TT_O) return false;
@@ -136,6 +211,7 @@ bool tt_load_game(TT_Game *g, const char *path) {
     if (g->opts.inf_label_mode > 1) g->opts.inf_label_mode = 0;
     if (g->opts.highlight_last > 1) g->opts.highlight_last = 1;
     if (g->opts.flip_180 > 1) g->opts.flip_180 = 0;
+    if (g->opts.contrast_mode > 2) g->opts.contrast_mode = 0;
     if (g->opts.next_alt_human != TT_X && g->opts.next_alt_human != TT_O) g->opts.next_alt_human = TT_X;
     if (g->opts.next_alt_p2 != TT_X && g->opts.next_alt_p2 != TT_O) g->opts.next_alt_p2 = TT_X;
 

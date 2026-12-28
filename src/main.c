@@ -5,6 +5,7 @@
 
 #include "sk_gfx.h"
 #include "sk_platform.h"
+#include "sk_quick.h"
 #include "tt_game.h"
 #include "tt_save.h"
 #include "tt_ui.h"
@@ -149,11 +150,27 @@ static void run_headless_scene(SK_Canvas *c, TT_UI *ui, TT_Game *g,
         tt_game_play(g, 1);
         tt_game_play(g, 7);
         ui->screen = TT_SCREEN_GAME;
+    } else if (strcmp(scene, "quick_settings") == 0) {
+        SK_QuickUI q;
+        sk_quick_init(&q, 1);
+        sk_quick_open(&q);
+        tt_game_start(g, TT_MODE_INFINITE, TT_RIVAL_AI, TT_DIFF_HARD, false);
+        tt_game_play(g, 4);
+        tt_game_play(g, 0);
+        tt_game_play(g, 2);
+        tt_game_play(g, 6);
+        ui->screen = TT_SCREEN_GAME;
+        tt_ui_render(c, ui, g);
+        sk_quick_draw_handle(c, c->w, c->h);
+        sk_quick_render(c, &q, c->w, c->h);
+        sk_platform_dump_frame("preview", c->curr, c->w, c->h, c->w);
+        return;
     } else {
         ui->screen = TT_SCREEN_TITLE;
     }
 
     tt_ui_render(c, ui, g);
+    sk_quick_draw_handle(c, c->w, c->h);
     sk_platform_dump_frame("preview", c->curr, c->w, c->h, c->w);
 }
 
@@ -256,18 +273,57 @@ int main(int argc, char **argv) {
         }
     }
 
+    SK_QuickUI quick;
+    sk_quick_init(&quick, game.opts.contrast_mode);
+
     ui.screen = TT_SCREEN_TITLE;
     tt_ui_render(&canvas, &ui, &game);
+    sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
     present_canvas(&canvas, &game, true);
 
     bool running = true;
     uint64_t ai_due_us = 0;
 
     while (running) {
-        int wait_ms = ui.ai_thinking ? 40 : 250;
+        int wait_ms = (ui.ai_thinking && !quick.open) ? 40 : 250;
         sk_input_wait(wait_ms);
         SK_InputState in;
         sk_input_poll(&in);
+
+        if (quick.open) {
+            if (in.quit_requested || (in.keys_pressed & SK_KEY_QUIT)) {
+                tt_save_game(&game, save_path);
+                break;
+            }
+            SK_QuickAction qa = sk_quick_handle_input(&quick, &in, canvas.w, canvas.h);
+            if (qa == SK_QA_CONTRAST) {
+                game.opts.contrast_mode = quick.contrast_mode;
+                tt_save_game(&game, save_path);
+                tt_ui_render(&canvas, &ui, &game);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
+                sk_quick_render(&canvas, &quick, canvas.w, canvas.h);
+                present_canvas(&canvas, &game, true);
+            } else if (qa == SK_QA_HW_CHANGED) {
+                tt_ui_render(&canvas, &ui, &game);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
+                sk_quick_render(&canvas, &quick, canvas.w, canvas.h);
+                present_canvas(&canvas, &game, false);
+            } else if (qa == SK_QA_CLOSE || qa == SK_QA_FORCE_CLEAR) {
+                tt_ui_render(&canvas, &ui, &game);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
+                present_canvas(&canvas, &game, true);
+            }
+            continue;
+        }
+
+        if (sk_quick_detect_swipe(&in, canvas.w, canvas.h)) {
+            sk_quick_open(&quick);
+            tt_ui_render(&canvas, &ui, &game);
+            sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
+            sk_quick_render(&canvas, &quick, canvas.w, canvas.h);
+            present_canvas(&canvas, &game, false);
+            continue;
+        }
 
         TT_Screen prev_screen = ui.screen;
         TT_Action act = tt_ui_handle_input(&ui, &game, &in);
@@ -275,6 +331,14 @@ int main(int argc, char **argv) {
         uint64_t now = sk_now_us();
 
         switch (act) {
+            case TT_ACT_OPEN_QUICK:
+                sk_quick_open(&quick);
+                tt_ui_render(&canvas, &ui, &game);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
+                sk_quick_render(&canvas, &quick, canvas.w, canvas.h);
+                present_canvas(&canvas, &game, false);
+                break;
+
             case TT_ACT_QUIT:
                 tt_save_game(&game, save_path);
                 running = false;
@@ -291,6 +355,7 @@ int main(int argc, char **argv) {
                 update_status_after_move(&ui, &game);
                 tt_save_game(&game, save_path);
                 tt_ui_render(&canvas, &ui, &game);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
                 present_canvas(&canvas, &game, true);
                 break;
 
@@ -303,6 +368,7 @@ int main(int argc, char **argv) {
                 update_status_after_move(&ui, &game);
                 tt_save_game(&game, save_path);
                 tt_ui_render(&canvas, &ui, &game);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
                 present_canvas(&canvas, &game, false);
                 break;
 
@@ -316,6 +382,7 @@ int main(int argc, char **argv) {
                 update_status_after_move(&ui, &game);
                 tt_save_game(&game, save_path);
                 tt_ui_render(&canvas, &ui, &game);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
                 present_canvas(&canvas, &game, true);
                 break;
             }
@@ -330,6 +397,7 @@ int main(int argc, char **argv) {
                     bool auto_clean = (game.moves_since_clean >= 36);
                     if (auto_clean) game.moves_since_clean = 0;
                     tt_ui_render(&canvas, &ui, &game);
+                    sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
                     present_canvas(&canvas, &game, auto_clean);
                 }
                 break;
@@ -338,6 +406,7 @@ int main(int argc, char **argv) {
                 ui.ai_thinking = true;
                 ai_due_us = now + 140000ULL;
                 tt_ui_render(&canvas, &ui, &game);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
                 present_canvas(&canvas, &game, screen_changed);
                 break;
 
@@ -348,6 +417,7 @@ int main(int argc, char **argv) {
                     tt_ui_set_status(&ui, "Última jugada deshecha");
                     tt_save_game(&game, save_path);
                     tt_ui_render(&canvas, &ui, &game);
+                    sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
                     present_canvas(&canvas, &game, false);
                 }
                 break;
@@ -360,6 +430,7 @@ int main(int argc, char **argv) {
                     tt_ui_set_status(&ui, msg);
                 }
                 tt_ui_render(&canvas, &ui, &game);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
                 present_canvas(&canvas, &game, false);
                 break;
             }
@@ -367,6 +438,7 @@ int main(int argc, char **argv) {
             case TT_ACT_SAVE:
                 tt_save_game(&game, save_path);
                 tt_ui_render(&canvas, &ui, &game);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
                 present_canvas(&canvas, &game, screen_changed);
                 break;
 
@@ -374,6 +446,7 @@ int main(int argc, char **argv) {
                 sk_platform_toggle_flip_180(&dinfo);
                 tt_save_game(&game, save_path);
                 tt_ui_render(&canvas, &ui, &game);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
                 present_canvas(&canvas, &game, true);
                 break;
 
@@ -381,11 +454,13 @@ int main(int argc, char **argv) {
                 game.moves_since_clean = 0;
                 tt_save_game(&game, save_path);
                 tt_ui_render(&canvas, &ui, &game);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
                 present_canvas(&canvas, &game, true);
                 break;
 
             case TT_ACT_REDRAW:
                 tt_ui_render(&canvas, &ui, &game);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
                 present_canvas(&canvas, &game, false);
                 break;
 
@@ -403,6 +478,7 @@ int main(int argc, char **argv) {
                     bool auto_clean = (game.moves_since_clean >= 36);
                     if (auto_clean) game.moves_since_clean = 0;
                     tt_ui_render(&canvas, &ui, &game);
+                    sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
                     present_canvas(&canvas, &game, auto_clean);
                 }
                 break;
