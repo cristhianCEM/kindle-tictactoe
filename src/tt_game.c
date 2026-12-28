@@ -371,70 +371,86 @@ bool tt_game_undo(TT_Game *g) {
     return true;
 }
 
-/* ---------- AI Simulation & Search ---------- */
+/* ---------- AI Simulation & Search (bitboard-accelerated) ---------- */
+
+static const uint16_t WIN_MASKS[8] = {
+    0x007u, 0x038u, 0x1C0u, /* rows: 012, 345, 678 */
+    0x049u, 0x092u, 0x124u, /* cols: 036, 147, 258 */
+    0x111u, 0x054u          /* diags: 048, 246 */
+};
+
+static inline bool mask_has_win(uint16_t m) {
+    return ((m & 0x007u) == 0x007u) || ((m & 0x038u) == 0x038u) ||
+           ((m & 0x1C0u) == 0x1C0u) || ((m & 0x049u) == 0x049u) ||
+           ((m & 0x092u) == 0x092u) || ((m & 0x124u) == 0x124u) ||
+           ((m & 0x111u) == 0x111u) || ((m & 0x054u) == 0x054u);
+}
 
 typedef struct {
-    uint8_t board[TT_CELLS];
-    uint8_t queue[2][TT_INF_MAX_Q];
-    uint8_t qcount[2];
-    TT_Mark turn;
-    TT_Mode mode;
+    uint16_t mask[2];              /* [0]=X bitmask, [1]=O bitmask */
+    uint8_t  queue[2][TT_INF_MAX_Q];
+    uint8_t  qcount[2];
+    TT_Mark  turn;
+    TT_Mode  mode;
 } TT_Sim;
 
 static void sim_from_game(TT_Sim *s, const TT_Game *g) {
-    memcpy(s->board, g->board, sizeof(s->board));
+    s->mask[0] = 0;
+    s->mask[1] = 0;
+    for (int i = 0; i < TT_CELLS; i++) {
+        if (g->board[i] == TT_X) s->mask[0] |= (uint16_t)(1u << i);
+        else if (g->board[i] == TT_O) s->mask[1] |= (uint16_t)(1u << i);
+    }
     memcpy(s->queue, g->queue, sizeof(s->queue));
     memcpy(s->qcount, g->qcount, sizeof(s->qcount));
     s->turn = g->turn;
     s->mode = g->mode;
 }
 
-static void sim_apply(const TT_Sim *in, int cell, TT_Sim *out) {
+static inline void sim_apply(const TT_Sim *in, int cell, TT_Sim *out) {
     *out = *in;
-    if (out->mode == TT_MODE_INFINITE) {
-        int p = (out->turn == TT_X) ? 0 : 1;
-        if (out->qcount[p] >= TT_INF_MAX_Q) {
-            uint8_t old = out->queue[p][0];
-            out->board[old] = TT_EMPTY;
-            for (int i = 0; i < TT_INF_MAX_Q - 1; i++) {
-                out->queue[p][i] = out->queue[p][i + 1];
-            }
-            out->qcount[p] = TT_INF_MAX_Q - 1;
-        }
+    int p = (out->turn == TT_O) ? 1 : 0;
+    if (out->mode == TT_MODE_INFINITE && out->qcount[p] >= TT_INF_MAX_Q) {
+        uint8_t old = out->queue[p][0];
+        out->mask[p] &= (uint16_t)~(1u << old);
+        out->queue[p][0] = out->queue[p][1];
+        out->queue[p][1] = out->queue[p][2];
+        out->queue[p][2] = (uint8_t)cell;
+    } else if (out->mode == TT_MODE_INFINITE) {
         out->queue[p][out->qcount[p]++] = (uint8_t)cell;
     }
-    out->board[cell] = (uint8_t)out->turn;
+    out->mask[p] |= (uint16_t)(1u << cell);
     out->turn = tt_opponent(out->turn);
 }
 
-static int sim_next_vanish(const TT_Sim *s, TT_Mark p) {
-    if (s->mode != TT_MODE_INFINITE) return -1;
-    int idx = (p == TT_X) ? 0 : 1;
-    return (s->qcount[idx] >= TT_INF_MAX_Q) ? (int)s->queue[idx][0] : -1;
+static inline int sim_next_vanish(const TT_Sim *s, int p) {
+    if (s->mode != TT_MODE_INFINITE || s->qcount[p] < TT_INF_MAX_Q) return -1;
+    return (int)s->queue[p][0];
 }
 
-static int get_legal_moves(const uint8_t board[TT_CELLS], int moves[TT_CELLS]) {
+static int get_legal_moves_mask(uint16_t occupied, int moves[TT_CELLS]) {
     int n = 0;
-    /* Preferred order for pruning: center, corners, edges */
     static const int ORDER[TT_CELLS] = { 4, 0, 2, 6, 8, 1, 3, 5, 7 };
     for (int i = 0; i < TT_CELLS; i++) {
         int c = ORDER[i];
-        if (board[c] == TT_EMPTY) moves[n++] = c;
+        if ((occupied & (uint16_t)(1u << c)) == 0u) moves[n++] = c;
     }
     return n;
 }
 
+/* Zero-copy immediate win check using bitmasks */
 static int find_immediate_win(const TT_Sim *s, TT_Mark who) {
-    TT_Sim tmp = *s;
-    tmp.turn = who;
-    int moves[TT_CELLS];
-    int n = get_legal_moves(s->board, moves);
-    for (int i = 0; i < n; i++) {
-        TT_Sim next;
-        sim_apply(&tmp, moves[i], &next);
-        if (tt_game_check_win(next.board, NULL) == (int)who) {
-            return moves[i];
-        }
+    int p = (who == TT_O) ? 1 : 0;
+    uint16_t occ = (uint16_t)(s->mask[0] | s->mask[1]);
+    uint16_t base = s->mask[p];
+    int v = sim_next_vanish(s, p);
+    if (v >= 0) base &= (uint16_t)~(1u << v);
+
+    static const int ORDER[TT_CELLS] = { 4, 0, 2, 6, 8, 1, 3, 5, 7 };
+    for (int i = 0; i < TT_CELLS; i++) {
+        int c = ORDER[i];
+        if ((occ & (uint16_t)(1u << c)) != 0u) continue;
+        if (mask_has_win((uint16_t)(base | (uint16_t)(1u << c)))) return c;
     }
     return -1;
 }
@@ -445,26 +461,26 @@ static int pick_random_from(const int *arr, int n, TT_Rng *rng) {
     return arr[tt_rng_next(rng) % (uint32_t)n];
 }
 
-/* ---- Normal Mode Exact Minimax (Alpha-Beta) ---- */
+/* ---- Normal Mode Exact Minimax (Bitboard Alpha-Beta) ---- */
 
-static int minimax_normal(uint8_t board[TT_CELLS], TT_Mark turn, TT_Mark root_player,
+static int minimax_normal(uint16_t xm, uint16_t om, int turn_idx, int root_idx,
                           int ply, int alpha, int beta) {
-    int w = tt_game_check_win(board, NULL);
-    if (w != TT_EMPTY) {
-        return (w == (int)root_player) ? (100 - ply) : (-100 + ply);
+    int prev_idx = turn_idx ^ 1;
+    if (mask_has_win(prev_idx == 0 ? xm : om)) {
+        return (prev_idx == root_idx) ? (100 - ply) : (-100 + ply);
     }
-    if (board_is_full(board)) return 0;
+    uint16_t occ = (uint16_t)(xm | om);
+    if (occ == 0x1FFu) return 0;
 
-    int moves[TT_CELLS];
-    int n = get_legal_moves(board, moves);
-
-    if (turn == root_player) {
+    static const int ORDER[TT_CELLS] = { 4, 0, 2, 6, 8, 1, 3, 5, 7 };
+    if (turn_idx == root_idx) {
         int best = -1000;
-        for (int i = 0; i < n; i++) {
-            int c = moves[i];
-            board[c] = (uint8_t)turn;
-            int sc = minimax_normal(board, tt_opponent(turn), root_player, ply + 1, alpha, beta);
-            board[c] = TT_EMPTY;
+        for (int i = 0; i < TT_CELLS; i++) {
+            uint16_t bit = (uint16_t)(1u << ORDER[i]);
+            if (occ & bit) continue;
+            int sc = (turn_idx == 0)
+                     ? minimax_normal((uint16_t)(xm | bit), om, 1, root_idx, ply + 1, alpha, beta)
+                     : minimax_normal(xm, (uint16_t)(om | bit), 0, root_idx, ply + 1, alpha, beta);
             if (sc > best) best = sc;
             if (sc > alpha) alpha = sc;
             if (beta <= alpha) break;
@@ -472,11 +488,12 @@ static int minimax_normal(uint8_t board[TT_CELLS], TT_Mark turn, TT_Mark root_pl
         return best;
     } else {
         int best = 1000;
-        for (int i = 0; i < n; i++) {
-            int c = moves[i];
-            board[c] = (uint8_t)turn;
-            int sc = minimax_normal(board, tt_opponent(turn), root_player, ply + 1, alpha, beta);
-            board[c] = TT_EMPTY;
+        for (int i = 0; i < TT_CELLS; i++) {
+            uint16_t bit = (uint16_t)(1u << ORDER[i]);
+            if (occ & bit) continue;
+            int sc = (turn_idx == 0)
+                     ? minimax_normal((uint16_t)(xm | bit), om, 1, root_idx, ply + 1, alpha, beta)
+                     : minimax_normal(xm, (uint16_t)(om | bit), 0, root_idx, ply + 1, alpha, beta);
             if (sc < best) best = sc;
             if (sc < beta) beta = sc;
             if (beta <= alpha) break;
@@ -487,51 +504,49 @@ static int minimax_normal(uint8_t board[TT_CELLS], TT_Mark turn, TT_Mark root_pl
 
 /* ---- Infinite Mode Evaluation + Alpha-Beta with Cycle Detection ---- */
 
-static int eval_infinite(const TT_Sim *s, TT_Mark root_player) {
-    TT_Mark opp = tt_opponent(root_player);
-    int v_root = sim_next_vanish(s, root_player);
-    int v_opp  = sim_next_vanish(s, opp);
+static int eval_infinite(const TT_Sim *s, int root_idx) {
+    int opp_idx = root_idx ^ 1;
+    int v_root = sim_next_vanish(s, root_idx);
+    int v_opp  = sim_next_vanish(s, opp_idx);
+    uint16_t r_eff = s->mask[root_idx];
+    uint16_t o_eff = s->mask[opp_idx];
+    uint16_t occ = (uint16_t)(s->mask[0] | s->mask[1]);
+    if (v_root >= 0) r_eff &= (uint16_t)~(1u << v_root);
+    if (v_opp >= 0)  o_eff &= (uint16_t)~(1u << v_opp);
 
+    int turn_idx = (s->turn == TT_O) ? 1 : 0;
     int score = 0;
     for (int i = 0; i < 8; i++) {
-        int a = WIN_LINES[i][0], b = WIN_LINES[i][1], c = WIN_LINES[i][2];
-        int rc = 0, oc = 0, ec = 0;
-        int cells[3] = { a, b, c };
-        for (int k = 0; k < 3; k++) {
-            int cell = cells[k];
-            uint8_t m = s->board[cell];
-            if (m == (uint8_t)root_player) {
-                /* A mark about to vanish cannot be relied on for future 3-in-a-row */
-                if (cell != v_root) rc++;
-            } else if (m == (uint8_t)opp) {
-                if (cell != v_opp) oc++;
-            } else {
-                ec++;
-            }
+        uint16_t lm = WIN_MASKS[i];
+        uint16_t rm = (uint16_t)(r_eff & lm);
+        uint16_t om = (uint16_t)(o_eff & lm);
+        int ec = __builtin_popcount((unsigned)(lm & ~occ));
+        if (rm && !om) {
+            int rc = __builtin_popcount((unsigned)rm);
+            if (rc == 2 && ec == 1) score += (turn_idx == root_idx) ? 45 : 22;
+            else if (rc == 1 && ec == 2) score += 3;
+        } else if (om && !rm) {
+            int oc = __builtin_popcount((unsigned)om);
+            if (oc == 2 && ec == 1) score -= (turn_idx == opp_idx) ? 45 : 22;
+            else if (oc == 1 && ec == 2) score -= 3;
         }
-        if (rc == 2 && oc == 0 && ec == 1) score += (s->turn == root_player) ? 45 : 22;
-        if (oc == 2 && rc == 0 && ec == 1) score -= (s->turn == opp) ? 45 : 22;
-        if (rc == 1 && oc == 0 && ec == 2) score += 3;
-        if (oc == 1 && rc == 0 && ec == 2) score -= 3;
     }
 
-    if (s->board[4] == (uint8_t)root_player && v_root != 4) score += 8;
-    if (s->board[4] == (uint8_t)opp && v_opp != 4) score -= 8;
+    if (r_eff & (1u << 4)) score += 8;
+    if (o_eff & (1u << 4)) score -= 8;
 
-    static const int CORNERS[4] = { 0, 2, 6, 8 };
-    for (int i = 0; i < 4; i++) {
-        int c = CORNERS[i];
-        if (s->board[c] == (uint8_t)root_player && v_root != c) score += 3;
-        if (s->board[c] == (uint8_t)opp && v_opp != c) score -= 3;
-    }
+    static const uint16_t CORNER_MASK = (1u << 0) | (1u << 2) | (1u << 6) | (1u << 8);
+    score += 3 * __builtin_popcount((unsigned)(r_eff & CORNER_MASK));
+    score -= 3 * __builtin_popcount((unsigned)(o_eff & CORNER_MASK));
     return score;
 }
 
 #define INF_MAX_PATH 16
 
 static int order_inf_moves(const TT_Sim *s, int out_moves[TT_CELLS]) {
+    uint16_t occ = (uint16_t)(s->mask[0] | s->mask[1]);
     int base[TT_CELLS];
-    int n = get_legal_moves(s->board, base);
+    int n = get_legal_moves_mask(occ, base);
     int win_m = find_immediate_win(s, s->turn);
     int blk_m = find_immediate_win(s, tt_opponent(s->turn));
 
@@ -544,14 +559,21 @@ static int order_inf_moves(const TT_Sim *s, int out_moves[TT_CELLS]) {
     return idx;
 }
 
-static int minimax_infinite(const TT_Sim *s, TT_Mark root_player, int ply, int max_depth,
+static int minimax_infinite(const TT_Sim *s, int root_idx, int ply, int max_depth,
                             int alpha, int beta, uint32_t path[INF_MAX_PATH], int path_len) {
-    int w = tt_game_check_win(s->board, NULL);
-    if (w != TT_EMPTY) {
-        return (w == (int)root_player) ? (1000 - ply * 10) : (-1000 + ply * 10);
+    int prev_idx = (s->turn == TT_O) ? 0 : 1;
+    if (mask_has_win(s->mask[prev_idx])) {
+        return (prev_idx == root_idx) ? (1000 - ply * 10) : (-1000 + ply * 10);
     }
     if (ply >= max_depth) {
-        return eval_infinite(s, root_player);
+        return eval_infinite(s, root_idx);
+    }
+
+    /* Fast exact cutoff: if player to move can win in 1 ply, no sibling can do better */
+    int turn_idx = prev_idx ^ 1;
+    if (find_immediate_win(s, s->turn) >= 0) {
+        int win_ply = ply + 1;
+        return (turn_idx == root_idx) ? (1000 - win_ply * 10) : (-1000 + win_ply * 10);
     }
 
     uint32_t key = tt_inf_encode_key(s->queue, s->qcount, s->turn);
@@ -560,15 +582,33 @@ static int minimax_infinite(const TT_Sim *s, TT_Mark root_player, int ply, int m
     }
     if (path_len < INF_MAX_PATH) path[path_len++] = key;
 
+    uint16_t occ = (uint16_t)(s->mask[0] | s->mask[1]);
     int moves[TT_CELLS];
-    int n = order_inf_moves(s, moves);
+    int n;
+    /* Only pay block-ordering check when recursion still has depth to benefit */
+    if (ply + 2 < max_depth) {
+        int blk_m = find_immediate_win(s, tt_opponent(s->turn));
+        if (blk_m >= 0) {
+            int base[TT_CELLS];
+            int bn = get_legal_moves_mask(occ, base);
+            n = 0;
+            moves[n++] = blk_m;
+            for (int i = 0; i < bn; i++) {
+                if (base[i] != blk_m) moves[n++] = base[i];
+            }
+        } else {
+            n = get_legal_moves_mask(occ, moves);
+        }
+    } else {
+        n = get_legal_moves_mask(occ, moves);
+    }
 
-    if (s->turn == root_player) {
+    if (turn_idx == root_idx) {
         int best = -2000;
         for (int i = 0; i < n; i++) {
             TT_Sim next;
             sim_apply(s, moves[i], &next);
-            int sc = minimax_infinite(&next, root_player, ply + 1, max_depth, alpha, beta, path, path_len);
+            int sc = minimax_infinite(&next, root_idx, ply + 1, max_depth, alpha, beta, path, path_len);
             if (sc > best) best = sc;
             if (sc > alpha) alpha = sc;
             if (beta <= alpha) break;
@@ -579,7 +619,7 @@ static int minimax_infinite(const TT_Sim *s, TT_Mark root_player, int ply, int m
         for (int i = 0; i < n; i++) {
             TT_Sim next;
             sim_apply(s, moves[i], &next);
-            int sc = minimax_infinite(&next, root_player, ply + 1, max_depth, alpha, beta, path, path_len);
+            int sc = minimax_infinite(&next, root_idx, ply + 1, max_depth, alpha, beta, path, path_len);
             if (sc < best) best = sc;
             if (sc < beta) beta = sc;
             if (beta <= alpha) break;
@@ -590,22 +630,23 @@ static int minimax_infinite(const TT_Sim *s, TT_Mark root_player, int ply, int m
 
 static int score_all_moves(const TT_Sim *s, int max_depth,
                            int out_moves[TT_CELLS], int out_scores[TT_CELLS]) {
+    uint16_t occ = (uint16_t)(s->mask[0] | s->mask[1]);
     int n = (s->mode == TT_MODE_INFINITE)
             ? order_inf_moves(s, out_moves)
-            : get_legal_moves(s->board, out_moves);
+            : get_legal_moves_mask(occ, out_moves);
 
-    TT_Mark root = s->turn;
+    int root_idx = (s->turn == TT_O) ? 1 : 0;
     uint32_t root_key = tt_inf_encode_key(s->queue, s->qcount, s->turn);
 
     for (int i = 0; i < n; i++) {
         TT_Sim next;
         sim_apply(s, out_moves[i], &next);
         if (s->mode == TT_MODE_NORMAL) {
-            out_scores[i] = minimax_normal(next.board, next.turn, root, 1, -1000, 1000);
+            out_scores[i] = minimax_normal(next.mask[0], next.mask[1], root_idx ^ 1, root_idx, 1, -1000, 1000);
         } else {
             uint32_t path[INF_MAX_PATH];
             path[0] = root_key;
-            out_scores[i] = minimax_infinite(&next, root, 1, max_depth, -2000, 2000, path, 1);
+            out_scores[i] = minimax_infinite(&next, root_idx, 1, max_depth, -2000, 2000, path, 1);
         }
     }
     return n;
@@ -631,7 +672,7 @@ static int choose_easy(const TT_Sim *s, TT_Rng *rng) {
         if (wm >= 0) return wm;
     }
     int moves[TT_CELLS];
-    int n = get_legal_moves(s->board, moves);
+    int n = get_legal_moves_mask((uint16_t)(s->mask[0] | s->mask[1]), moves);
     return pick_random_from(moves, n, rng);
 }
 
@@ -644,9 +685,10 @@ static int choose_normal(const TT_Sim *s, TT_Rng *rng) {
         if (bm >= 0) return bm;
     }
 
+    uint16_t occ = (uint16_t)(s->mask[0] | s->mask[1]);
     int moves[TT_CELLS];
-    int n = get_legal_moves(s->board, moves);
-    if (s->board[4] == TT_EMPTY && (tt_rng_next(rng) % 100u) < 55u) {
+    int n = get_legal_moves_mask(occ, moves);
+    if ((occ & (1u << 4)) == 0u && (tt_rng_next(rng) % 100u) < 55u) {
         return 4;
     }
     return pick_random_from(moves, n, rng);
