@@ -911,7 +911,7 @@ static void render_options(SK_Canvas *c, const TT_UI *ui, const TT_Game *g) {
                   rr.y + (rr.h - pill_h) / 2, pill_w, pill_h, vals[i], font_sc(20, l->h), false);
     }
 
-    draw_button(c, l->o_quick_btn, "LUZ FRONTAL, ÁMBAR, CONTRASTE Y MODO AVIÓN",
+    draw_button(c, l->o_quick_btn, "LUZ FRONTAL, ÁMBAR, MODO OSCURO Y AVIÓN",
                 font_sc(22, l->h), true, true, sc(16, 1072, l->w));
     draw_button(c, l->o_clean_screen, "LIMPIAR PANTALLA (GC16 ANTI-GHOSTING)",
                 font_sc(22, l->h), false, true, sc(16, 1072, l->w));

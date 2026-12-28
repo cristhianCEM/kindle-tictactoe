@@ -22,34 +22,17 @@ static struct {
 } g_h;
 
 static void build_contrast_lut(uint8_t mode, uint8_t lut[256]) {
-    if (mode == 0) {
-        for (int i = 0; i < 256; i++) lut[i] = (uint8_t)i;
-        return;
-    }
     if (mode == 1) {
-        /* Alto: crisp paper white lift + 1.38x ink contrast */
-        for (int i = 0; i < 256; i++) {
-            int v = (i >= 240) ? 255 : (int)((i - 148) * 138 / 100 + 148);
-            if (v < 0) v = 0;
-            if (v > 255) v = 255;
-            lut[i] = (uint8_t)v;
-        }
+        /* Oscuro: true Kindle Dark Mode inversion */
+        for (int i = 0; i < 256; i++) lut[i] = (uint8_t)(255 - i);
         return;
     }
-    /* Máximo: strong high-contrast curve for bright light / DU / DU4 */
-    for (int i = 0; i < 256; i++) {
-        int v;
-        if (i >= 226) v = 255;
-        else if (i <= 82) v = 0;
-        else v = (int)((i - 150) * 195 / 100 + 150);
-        if (v < 0) v = 0;
-        if (v > 255) v = 255;
-        lut[i] = (uint8_t)v;
-    }
+    /* Claro: identity */
+    for (int i = 0; i < 256; i++) lut[i] = (uint8_t)i;
 }
 
 void sk_fb_set_contrast(uint8_t mode) {
-    if (mode > 2) mode = 0;
+    if (mode > 1) mode = 0;
     g_h.contrast_mode = mode;
     build_contrast_lut(mode, g_h.contrast_lut);
 }
@@ -190,6 +173,8 @@ void sk_hw_probe(SK_HwState *out) {
     snprintf(out->warmth_prop, sizeof(out->warmth_prop), "currentAmberLevel");
     out->has_airplane = true;
     out->airplane_on = false;
+    snprintf(out->airplane_svc, sizeof(out->airplane_svc), "com.lab126.cmd");
+    snprintf(out->airplane_prop, sizeof(out->airplane_prop), "wirelessEnable");
 }
 
 bool sk_hw_set_brightness(SK_HwState *hw, int val) {

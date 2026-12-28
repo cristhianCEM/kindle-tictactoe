@@ -150,6 +150,18 @@ static void run_headless_scene(SK_Canvas *c, TT_UI *ui, TT_Game *g,
         tt_game_play(g, 1);
         tt_game_play(g, 7);
         ui->screen = TT_SCREEN_GAME;
+    } else if (strcmp(scene, "dark_mode") == 0) {
+        sk_fb_set_contrast(1);
+        tt_game_start(g, TT_MODE_INFINITE, TT_RIVAL_AI, TT_DIFF_HARD, false);
+        tt_game_play(g, 4);
+        tt_game_play(g, 0);
+        tt_game_play(g, 2);
+        tt_game_play(g, 6);
+        tt_game_play(g, 1);
+        tt_game_play(g, 7);
+        tt_game_play(g, 8);
+        ui->screen = TT_SCREEN_GAME;
+        tt_ui_set_status(ui, "Modo oscuro activado · ideal para jugar de noche");
     } else if (strcmp(scene, "quick_settings") == 0) {
         SK_QuickUI q;
         sk_quick_init(&q, 1);

@@ -99,7 +99,7 @@ void sk_fb_refresh(const SK_Rect *rects, int count, SK_RefreshMode mode, bool wa
 void sk_fb_full_refresh(const uint8_t *src, int src_w, int src_h, int src_stride,
                         SK_RefreshMode mode);
 
-/* Software UI contrast LUT applied at blit time: 0=Normal, 1=Alto, 2=Máximo */
+/* Software Dark Mode inversion applied at blit time: 0=Claro, 1=Oscuro */
 void    sk_fb_set_contrast(uint8_t mode);
 uint8_t sk_fb_get_contrast(void);
 
@@ -115,7 +115,9 @@ typedef struct {
     char warmth_prop[32];  /* Runtime-detected LIPC property name */
 
     bool has_airplane;
-    bool airplane_on;      /* true = wirelessEnable == 0 */
+    bool airplane_on;      /* true = wirelessEnable == 0 (or wifid enable == 0) */
+    char airplane_svc[32]; /* Runtime-detected service */
+    char airplane_prop[32];/* Runtime-detected property */
 } SK_HwState;
 
 void sk_hw_probe(SK_HwState *out);

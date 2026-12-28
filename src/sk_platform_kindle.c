@@ -76,32 +76,16 @@ static struct {
 } g_k;
 
 static void build_contrast_lut(uint8_t mode, uint8_t lut[256]) {
-    if (mode == 0) {
-        for (int i = 0; i < 256; i++) lut[i] = (uint8_t)i;
-        return;
-    }
     if (mode == 1) {
-        for (int i = 0; i < 256; i++) {
-            int v = (i >= 240) ? 255 : (int)((i - 148) * 138 / 100 + 148);
-            if (v < 0) v = 0;
-            if (v > 255) v = 255;
-            lut[i] = (uint8_t)v;
-        }
+        /* Oscuro: true Kindle Dark Mode inversion */
+        for (int i = 0; i < 256; i++) lut[i] = (uint8_t)(255 - i);
         return;
     }
-    for (int i = 0; i < 256; i++) {
-        int v;
-        if (i >= 226) v = 255;
-        else if (i <= 82) v = 0;
-        else v = (int)((i - 150) * 195 / 100 + 150);
-        if (v < 0) v = 0;
-        if (v > 255) v = 255;
-        lut[i] = (uint8_t)v;
-    }
+    for (int i = 0; i < 256; i++) lut[i] = (uint8_t)i;
 }
 
 void sk_fb_set_contrast(uint8_t mode) {
-    if (mode > 2) mode = 0;
+    if (mode > 1) mode = 0;
     g_k.contrast_mode = mode;
     build_contrast_lut(mode, g_k.contrast_lut);
 }
@@ -740,6 +724,13 @@ void sk_hw_probe(SK_HwState *out) {
     if (lipc_get_int("com.lab126.cmd", "wirelessEnable", &v) && (v == 0 || v == 1)) {
         out->has_airplane = true;
         out->airplane_on = (v == 0);
+        snprintf(out->airplane_svc, sizeof(out->airplane_svc), "com.lab126.cmd");
+        snprintf(out->airplane_prop, sizeof(out->airplane_prop), "wirelessEnable");
+    } else if (lipc_get_int("com.lab126.wifid", "enable", &v) && (v == 0 || v == 1)) {
+        out->has_airplane = true;
+        out->airplane_on = (v == 0);
+        snprintf(out->airplane_svc, sizeof(out->airplane_svc), "com.lab126.wifid");
+        snprintf(out->airplane_prop, sizeof(out->airplane_prop), "enable");
     }
 }
 
@@ -762,9 +753,17 @@ bool sk_hw_set_warmth(SK_HwState *hw, int val) {
 }
 
 bool sk_hw_set_airplane(SK_HwState *hw, bool on) {
-    if (!hw || !hw->has_airplane) return false;
+    if (!hw || !hw->has_airplane || !hw->airplane_svc[0] || !hw->airplane_prop[0]) return false;
     int wire = on ? 0 : 1;
-    if (!lipc_set_int("com.lab126.cmd", "wirelessEnable", wire)) return false;
+    bool ok = lipc_set_int(hw->airplane_svc, hw->airplane_prop, wire);
+    if (!ok && strcmp(hw->airplane_svc, "com.lab126.cmd") == 0) {
+        ok = lipc_set_int("com.lab126.wifid", "enable", wire);
+        if (ok) {
+            snprintf(hw->airplane_svc, sizeof(hw->airplane_svc), "com.lab126.wifid");
+            snprintf(hw->airplane_prop, sizeof(hw->airplane_prop), "enable");
+        }
+    }
+    if (!ok) return false;
     hw->airplane_on = on;
     return true;
 }

@@ -27,7 +27,7 @@ typedef struct {
     SK_Rect btn_close_top;
     SK_Rect br_minus, br_bar, br_plus;
     SK_Rect wm_minus, wm_bar, wm_plus;
-    SK_Rect ct_btns[3];
+    SK_Rect ct_btns[2];
     SK_Rect ap_toggle;
     SK_Rect btn_clean;
     SK_Rect btn_close;
@@ -78,17 +78,17 @@ static void compute_layout(QuickLayout *l, int w, int h) {
     l->wm_bar   = (SK_Rect){ x0 + step_w + sg, wy, inner - (step_w + sg) * 2, bar_h };
     y += slider_row_h + gap;
 
-    /* Contrast segmented pills */
+    /* Theme segmented pills: Claro | Oscuro */
     int ct_lbl_w = qsc(260, 1072, w);
     int ct_x = x0 + ct_lbl_w;
     int ct_avail = inner - ct_lbl_w;
-    int ct_gap = qsc(10, 1072, w);
-    int ct_w = (ct_avail - ct_gap * 2) / 3;
+    int ct_gap = qsc(12, 1072, w);
+    int ct_w = (ct_avail - ct_gap) / 2;
     int ct_h = qsc(60, 1448, h);
     int ct_y = y + (opt_row_h - ct_h) / 2;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 2; i++) {
         int bx = ct_x + i * (ct_w + ct_gap);
-        int bw = (i == 2) ? (x0 + inner - bx) : ct_w;
+        int bw = (i == 1) ? (x0 + inner - bx) : ct_w;
         l->ct_btns[i] = (SK_Rect){ bx, ct_y, bw, ct_h };
     }
     y += opt_row_h + gap;
@@ -108,7 +108,7 @@ static void compute_layout(QuickLayout *l, int w, int h) {
 
 void sk_quick_init(SK_QuickUI *q, uint8_t contrast_mode) {
     memset(q, 0, sizeof(*q));
-    q->contrast_mode = (contrast_mode <= 2) ? contrast_mode : 0;
+    q->contrast_mode = (contrast_mode == 1) ? 1 : 0;
     sk_fb_set_contrast(q->contrast_mode);
 }
 
@@ -242,12 +242,12 @@ void sk_quick_render(SK_Canvas *c, const SK_QuickUI *q, int w, int h) {
                     l.wm_minus, l.wm_bar, l.wm_plus,
                     "No compatible con este modelo Kindle", w, h);
 
-    /* Contrast */
+    /* Theme: Claro | Oscuro */
     int ct_row_y = l.ct_btns[0].y;
     sk_text_draw_aligned(c, x0, ct_row_y, qsc(250, 1072, w), l.ct_btns[0].h,
-                         "Contraste de tinta", qfont(24, h), true, 0x11, SK_ALIGN_LEFT);
-    const char *ct_lbls[3] = { "Normal", "Alto", "Máximo" };
-    for (int i = 0; i < 3; i++) {
+                         "Tema de pantalla", qfont(24, h), true, 0x11, SK_ALIGN_LEFT);
+    const char *ct_lbls[2] = { "Claro", "Oscuro" };
+    for (int i = 0; i < 2; i++) {
         SK_Rect cr = l.ct_btns[i];
         bool sel = (q->contrast_mode == (uint8_t)i);
         sk_fill_round_rect(c, cr.x, cr.y, cr.w, cr.h, br, sel ? 0x18 : 0xFF);
@@ -255,7 +255,7 @@ void sk_quick_render(SK_Canvas *c, const SK_QuickUI *q, int w, int h) {
             sk_round_rect_outline(c, cr.x, cr.y, cr.w, cr.h, br, qstroke(2, w), 0x18);
         }
         sk_text_draw_aligned(c, cr.x, cr.y, cr.w, cr.h,
-                             ct_lbls[i], qfont(21, h), true, sel ? 0xFF : 0x11, SK_ALIGN_CENTER);
+                             ct_lbls[i], qfont(22, h), true, sel ? 0xFF : 0x11, SK_ALIGN_CENTER);
     }
 
     /* Airplane mode */
@@ -355,7 +355,7 @@ SK_QuickAction sk_quick_handle_input(SK_QuickUI *q, const SK_InputState *in, int
             }
         }
 
-        for (int c = 0; c < 3; c++) {
+        for (int c = 0; c < 2; c++) {
             if (qhit(l.ct_btns[c], x, y)) {
                 q->contrast_mode = (uint8_t)c;
                 sk_fb_set_contrast((uint8_t)c);

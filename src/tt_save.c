@@ -211,7 +211,7 @@ bool tt_load_game(TT_Game *g, const char *path) {
     if (g->opts.inf_label_mode > 1) g->opts.inf_label_mode = 0;
     if (g->opts.highlight_last > 1) g->opts.highlight_last = 1;
     if (g->opts.flip_180 > 1) g->opts.flip_180 = 0;
-    if (g->opts.contrast_mode > 2) g->opts.contrast_mode = 0;
+    if (g->opts.contrast_mode > 1) g->opts.contrast_mode = 0;
     if (g->opts.next_alt_human != TT_X && g->opts.next_alt_human != TT_O) g->opts.next_alt_human = TT_X;
     if (g->opts.next_alt_p2 != TT_X && g->opts.next_alt_p2 != TT_O) g->opts.next_alt_p2 = TT_X;
 

@@ -171,6 +171,7 @@ def run_tests() -> None:
         ("1072x1448", "game_menu", "game_menu"),
         ("1072x1448", "options", "options"),
         ("1072x1448", "quick_settings", "quick_settings"),
+        ("1072x1448", "dark_mode", "dark_mode"),
         ("1072x1448", "du_mode", "du_mode"),
         ("1236x1648", "pw5_infinite", "game_infinite"),
         ("600x800",   "basic_infinite", "game_infinite"),
