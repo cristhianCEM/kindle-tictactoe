@@ -328,9 +328,9 @@ static void render_title(SK_Canvas *c, const TT_UI *ui, const TT_Game *g) {
     sk_text_draw_aligned(c, 0, sc(326, 1448, l->h), l->w, sc(36, 1448, l->h),
                          "EDICIÓN E-INK · MODO PORTRAIT", font_sc(21, l->h), false, COL_GRAY_DIM, SK_ALIGN_CENTER);
 
-    /* Continue active game card */
+    /* Continue active in-progress game card */
     int btn_r = sc(16, 1072, l->w);
-    if (g->active) {
+    if (g->active && g->phase == TT_PHASE_PLAYING) {
         sk_fill_round_rect(c, l->t_continue.x, l->t_continue.y, l->t_continue.w, l->t_continue.h, btn_r, COL_INK);
         sk_text_draw_aligned(c, l->t_continue.x, l->t_continue.y + sc(16, 1448, l->h),
                              l->t_continue.w, sc(42, 1448, l->h),
@@ -927,7 +927,7 @@ void tt_ui_render(SK_Canvas *c, const TT_UI *ui, const TT_Game *g) {
 static TT_Action handle_tap_title(TT_UI *ui, TT_Game *g, int x, int y) {
     const TT_Layout *l = &ui->lay;
 
-    if (g->active && hit(l->t_continue, x, y)) {
+    if (g->active && g->phase == TT_PHASE_PLAYING && hit(l->t_continue, x, y)) {
         ui->screen = TT_SCREEN_GAME;
         ui->game_menu = false;
         ui->confirm_reset_scores = false;

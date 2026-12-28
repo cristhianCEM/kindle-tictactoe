@@ -269,7 +269,9 @@ int main(int argc, char **argv) {
         SK_InputState in;
         sk_input_poll(&in);
 
+        TT_Screen prev_screen = ui.screen;
         TT_Action act = tt_ui_handle_input(&ui, &game, &in);
+        bool screen_changed = (ui.screen != prev_screen);
         uint64_t now = sk_now_us();
 
         switch (act) {
@@ -336,7 +338,7 @@ int main(int argc, char **argv) {
                 ui.ai_thinking = true;
                 ai_due_us = now + 140000ULL;
                 tt_ui_render(&canvas, &ui, &game);
-                present_canvas(&canvas, &game, true);
+                present_canvas(&canvas, &game, screen_changed);
                 break;
 
             case TT_ACT_UNDO:
@@ -365,7 +367,7 @@ int main(int argc, char **argv) {
             case TT_ACT_SAVE:
                 tt_save_game(&game, save_path);
                 tt_ui_render(&canvas, &ui, &game);
-                present_canvas(&canvas, &game, true);
+                present_canvas(&canvas, &game, screen_changed);
                 break;
 
             case TT_ACT_FLIP_180:
