@@ -29,8 +29,9 @@ typedef enum {
 typedef struct {
     bool open;
     SK_HwState hw;
-    uint8_t contrast_mode; /* 0=Normal, 1=Alto, 2=Máximo */
+    uint8_t contrast_mode; /* 0=Claro, 1=Oscuro */
     bool probed;
+    bool seen_press[SK_MAX_TOUCHES]; /* Ignores stale release from the tap that opened the panel */
 } SK_QuickUI;
 
 void sk_quick_init(SK_QuickUI *q, uint8_t contrast_mode);

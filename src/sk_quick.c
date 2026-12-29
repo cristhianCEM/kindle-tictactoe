@@ -116,10 +116,12 @@ void sk_quick_open(SK_QuickUI *q) {
     sk_hw_probe(&q->hw);
     q->probed = true;
     q->open = true;
+    memset(q->seen_press, 0, sizeof(q->seen_press));
 }
 
 void sk_quick_close(SK_QuickUI *q) {
     q->open = false;
+    memset(q->seen_press, 0, sizeof(q->seen_press));
 }
 
 void sk_quick_draw_handle(SK_Canvas *c, int w, int h) {
@@ -132,9 +134,9 @@ void sk_quick_draw_handle(SK_Canvas *c, int w, int h) {
 }
 
 bool sk_quick_detect_swipe(const SK_InputState *in, int w, int h) {
-    int top_zone = (h * 7) / 100;
-    if (top_zone < 48) top_zone = 48;
-    int min_dy = (h * 6) / 100;
+    int top_zone = (h * 9) / 100;
+    if (top_zone < 60) top_zone = 60;
+    int min_dy = (h * 5) / 100;
     if (min_dy < 44) min_dy = 44;
     (void)w;
 
@@ -144,7 +146,7 @@ bool sk_quick_detect_swipe(const SK_InputState *in, int w, int h) {
         int dy = t->y - t->down_y;
         int dx = t->x - t->down_x;
         if (dx < 0) dx = -dx;
-        if (t->down_y <= top_zone && dy >= min_dy && dy > dx * 2) {
+        if (t->down_y <= top_zone && dy >= min_dy && dy * 2 > dx * 3) {
             return true;
         }
     }
@@ -312,7 +314,12 @@ SK_QuickAction sk_quick_handle_input(SK_QuickUI *q, const SK_InputState *in, int
     compute_layout(&l, w, h);
 
     for (int i = 0; i < SK_MAX_TOUCHES; i++) {
+        if (in->touches[i].just_pressed) {
+            q->seen_press[i] = true;
+        }
         if (!in->touches[i].just_released) continue;
+        if (!q->seen_press[i]) continue; /* Ignore release of the tap that opened the panel */
+        q->seen_press[i] = false;
         int x = in->touches[i].x;
         int y = in->touches[i].y;
 
