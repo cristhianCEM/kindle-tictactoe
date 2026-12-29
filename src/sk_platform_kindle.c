@@ -608,11 +608,62 @@ void sk_fb_blit_gray(const uint8_t *src, int src_w, int src_h, int src_stride,
 static WFM_MODE_INDEX_T map_waveform(SK_RefreshMode mode) {
     switch (mode) {
         case SK_REFRESH_DU:         return WFM_DU;
-        case SK_REFRESH_DU4:        return WFM_DU4;
+        /* PW5 (Malbec / MTK FW 5.18+) does not load waveform mode 7 (DU4);
+         * fall back to GL16_FAST paired with 4-level software quantization. */
+        case SK_REFRESH_DU4:        return g_k.is_mtk ? WFM_GL16_FAST : WFM_DU4;
         case SK_REFRESH_GL16:       return WFM_GL16_FAST;
         case SK_REFRESH_CLEAR:      return WFM_GC16;
         case SK_REFRESH_SOFT_CLEAR: return g_k.is_mtk ? WFM_GC16_PARTIAL : WFM_GC16;
         default:                    return WFM_GL16_FAST;
+    }
+}
+
+/* Quantize an 8bpp native framebuffer rect in-place so DU (B&W) and DU4 (4-gray)
+ * update cleanly even when UI uses soft paper grays (WFM_DU leaves mid-grays untouched). */
+static void quantize_fb_rect(int nx, int ny, int nw, int nh, SK_RefreshMode mode) {
+    if (g_k.bpp != 8 || !g_k.fb || nw <= 0 || nh <= 0) return;
+    if (mode != SK_REFRESH_DU && mode != SK_REFRESH_DU4) return;
+
+    static const uint8_t bayer4[4][4] = {
+        {  0,  8,  2, 10 },
+        { 12,  4, 14,  6 },
+        {  3, 11,  1,  9 },
+        { 15,  7, 13,  5 }
+    };
+
+    bool flip_panel = g_k.inverted_gray;
+    bool dark_ui = (g_k.contrast_mode == 1);
+
+    for (int y = ny; y < ny + nh; y++) {
+        uint8_t *row = g_k.fb + (size_t)y * (size_t)g_k.stride;
+        const uint8_t *brow = bayer4[y & 3];
+        for (int x = nx; x < nx + nw; x++) {
+            uint8_t lv = flip_panel ? (uint8_t)(255u - row[x]) : row[x];
+            if (dark_ui) lv = (uint8_t)(255u - lv);
+
+            uint8_t q;
+            if (mode == SK_REFRESH_DU) {
+                if (lv >= 0xF0u) {
+                    q = 0xFFu;
+                } else if (lv <= 0x6Eu) {
+                    q = 0x00u;
+                } else {
+                    /* Ordered 4x4 Bayer dither keeps covered tiles distinct from white */
+                    int thr = (int)brow[x & 3] * 16 + 8; /* 8..248 */
+                    int norm = ((int)lv - 0x6E) * 255 / (0xF0 - 0x6E);
+                    q = (norm > thr) ? 0xFFu : 0x00u;
+                }
+            } else {
+                /* 4-level quantization for DU4 (and MTK GL16_FAST fallback) */
+                if (lv >= 0xF2u)      q = 0xFFu;
+                else if (lv >= 0xAAu) q = 0xAAu;
+                else if (lv >= 0x55u) q = 0x55u;
+                else                  q = 0x00u;
+            }
+
+            if (dark_ui) q = (uint8_t)(255u - q);
+            row[x] = flip_panel ? (uint8_t)(255u - q) : q;
+        }
     }
 }
 
@@ -627,6 +678,7 @@ void sk_fb_refresh(const SK_Rect *rects, int count, SK_RefreshMode mode, bool wa
         int nx, ny, nw, nh;
         portrait_rect_to_native(rects[i], &nx, &ny, &nw, &nh);
         if (nw <= 0 || nh <= 0) continue;
+        quantize_fb_rect(nx, ny, nw, nh, mode);
         fbink_refresh(g_k.fbfd, (uint32_t)ny, (uint32_t)nx, (uint32_t)nw, (uint32_t)nh, &cfg);
     }
     if (wait_for_sync) {
