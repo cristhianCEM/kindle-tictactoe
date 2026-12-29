@@ -16,7 +16,7 @@ import subprocess
 import sys
 import zipfile
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 BUILD_DIR = os.path.join(ROOT, "build")
@@ -143,6 +143,7 @@ def build_host() -> str:
         "-Wno-sign-conversion",
         "-Wno-conversion",
         "-Isrc",
+        f'-DAPP_VERSION="{VERSION}"',
         f"-I{STB_DIR}",
         *HOST_SRCS,
         "-lm",
@@ -225,6 +226,7 @@ def build_kindle() -> str:
         "-Wno-cast-align",
         "-Wno-implicit-fallthrough",
         "-Isrc",
+        f'-DAPP_VERSION="{VERSION}"',
         f"-I{FBINK_DIR}",
         f"-I{STB_DIR}",
         *KINDLE_SRCS,

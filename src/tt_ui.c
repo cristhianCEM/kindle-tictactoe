@@ -422,9 +422,12 @@ static void render_title(SK_Canvas *c, const TT_UI *ui, const TT_Game *g) {
     draw_button(c, l->t_options, "AJUSTES", font_sc(25, l->h), false, true, btn_r);
     draw_button(c, l->t_quit, "SALIR", font_sc(25, l->h), false, true, btn_r);
 
+#ifndef APP_VERSION
+#define APP_VERSION "1.1.0"
+#endif
     sk_text_draw_aligned(c, 0, l->h - sc(72, 1448, l->h), l->w, sc(32, 1448, l->h),
-                         "v1.0.0 · Marcadores guardados automáticamente · Kindle E-Ink",
-                         font_sc(18, l->h), false, COL_GRAY_MID, SK_ALIGN_CENTER);
+                         "v" APP_VERSION " · Marcadores guardados automáticamente · Kindle E-Ink",
+                         font_sc(19, l->h), true, COL_GRAY_DIM, SK_ALIGN_CENTER);
 }
 
 static void draw_score_card(SK_Canvas *c, SK_Rect r, const char *label, const char *value,
