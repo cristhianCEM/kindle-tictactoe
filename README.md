@@ -63,3 +63,12 @@ python build.py package
 # Release completa (tests + package + .zip)
 python build.py release
 ```
+
+---
+
+## Licencia, IA y exención de responsabilidad
+
+- **Licencia:** distribuido bajo **[GNU GPL-3.0-or-later](LICENSE)** (enlazado estáticamente con `FBInk`). La fuente **Roboto** está bajo **[Apache-2.0](assets/fonts/LICENSE-Apache-2.0.txt)** (ver [NOTICE.txt](assets/fonts/NOTICE.txt)).
+- **Uso de IA:** este proyecto fue generado y documentado con asistencia de **Inteligencia Artificial (IA)**.
+- **Sin garantía / uso bajo tu propio riesgo:** se entrega **"tal cual" (*AS IS*)**, sin garantías ni responsabilidad por daños, pérdida de datos o fallos en el dispositivo. Lee el aviso completo en [DISCLAIMER.md](DISCLAIMER.md).
+- **Marcas registradas:** proyecto independiente sin afiliación ni respaldo de Amazon. *Kindle* es una marca registrada de Amazon.com, Inc.
