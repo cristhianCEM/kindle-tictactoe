@@ -825,6 +825,29 @@ void sk_draw_icon(SK_Canvas *c, SK_Icon icon, int x, int y, int size, uint8_t gr
             break;
         }
 
+        case SK_ICON_GEAR: {
+            float r_ring = s * 0.25f;
+            float r_in   = s * 0.26f;
+            float r_out  = s * 0.39f;
+            float tw     = s * 0.17f;
+            if (tw < 2.6f) tw = 2.6f;
+            int rt = (int)(s * 0.13f);
+            if (rt < 2) rt = 2;
+            const float d = 0.70710678f;
+            const float dirs[8][2] = {
+                { 1.0f, 0.0f }, { -1.0f, 0.0f }, { 0.0f, 1.0f }, { 0.0f, -1.0f },
+                { d, d }, { -d, d }, { d, -d }, { -d, -d }
+            };
+            for (int k = 0; k < 8; k++) {
+                sk_line_aa(c, cx + dirs[k][0] * r_in,  cy + dirs[k][1] * r_in,
+                              cx + dirs[k][0] * r_out, cy + dirs[k][1] * r_out,
+                              tw, gray);
+            }
+            sk_circle_outline(c, (int)(cx + 0.5f), (int)(cy + 0.5f),
+                              (int)(r_ring + 0.5f), rt, gray);
+            break;
+        }
+
         default:
             break;
     }

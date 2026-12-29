@@ -155,10 +155,16 @@ void tt_ui_layout(TT_Layout *l, int w, int h) {
     l->header = (SK_Rect){ pad_x, pad_y, inner_w, header_h };
     int menu_w = sc(150, 1072, w);
     int menu_h = (header_h * 72) / 100;
+    int qgap = sc(12, 1072, w);
     l->btn_menu = (SK_Rect){
         pad_x + inner_w - menu_w,
         pad_y + (header_h - menu_h) / 2,
         menu_w, menu_h
+    };
+    l->btn_quick = (SK_Rect){
+        l->btn_menu.x - qgap - menu_h,
+        l->btn_menu.y,
+        menu_h, menu_h
     };
 
     int score_h = sc(114, 1448, h);
@@ -743,6 +749,13 @@ static void render_game(SK_Canvas *c, const TT_UI *ui, const TT_Game *g) {
     sk_text_draw(c, l->header.x, l->header.y + sc(52, 1448, l->h),
                  hsub, font_sc(20, l->h), false, COL_GRAY_DIM);
 
+    /* Quick settings gear button */
+    SK_Rect bq = l->btn_quick;
+    sk_fill_round_rect(c, bq.x, bq.y, bq.w, bq.h, sc(14, 1072, l->w), COL_WHITE);
+    sk_round_rect_outline(c, bq.x, bq.y, bq.w, bq.h, sc(14, 1072, l->w), stroke_sc(3, l->w), COL_INK);
+    int gsz = (bq.h * 56) / 100;
+    sk_draw_icon(c, SK_ICON_GEAR, bq.x + (bq.w - gsz) / 2, bq.y + (bq.h - gsz) / 2, gsz, COL_INK);
+
     /* Menu button */
     SK_Rect bm = l->btn_menu;
     sk_fill_round_rect(c, bm.x, bm.y, bm.w, bm.h, sc(14, 1072, l->w), COL_WHITE);
@@ -1036,6 +1049,11 @@ static TT_Action handle_tap_game(TT_UI *ui, TT_Game *g, int x, int y) {
             return TT_ACT_REDRAW;
         }
         return TT_ACT_NONE;
+    }
+
+    /* Quick settings gear button */
+    if (hit(l->btn_quick, x, y)) {
+        return TT_ACT_OPEN_QUICK;
     }
 
     /* Top Menu button */

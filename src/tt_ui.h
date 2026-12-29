@@ -48,6 +48,7 @@ typedef struct {
 
     /* Game screen */
     SK_Rect header;
+    SK_Rect btn_quick;
     SK_Rect btn_menu;
     SK_Rect score_cards[3];  /* X | EMP/∞ | O */
     SK_Rect board;

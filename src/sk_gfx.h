@@ -38,7 +38,8 @@ typedef enum {
     SK_ICON_FOLDER,
     SK_ICON_FILE,
     SK_ICON_PLUS,
-    SK_ICON_MORE
+    SK_ICON_MORE,
+    SK_ICON_GEAR
 } SK_Icon;
 
 typedef struct {
