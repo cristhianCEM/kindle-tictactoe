@@ -16,7 +16,7 @@ import subprocess
 import sys
 import zipfile
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 BUILD_DIR = os.path.join(ROOT, "build")

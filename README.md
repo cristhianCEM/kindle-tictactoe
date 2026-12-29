@@ -27,6 +27,12 @@ Reutiliza la arquitectura gráfica portrait de alta resolución de `kindle-sudok
   - **Difícil** (`•••○`): búsqueda táctica y horquillas, retador pero vencible.
   - **Extremo** (`••••`): **Minimax con poda Alfa-Beta** invencible en Normal y búsqueda de 9 plies con detección de ciclos y evaluación consciente de fichas por desaparecer en Infinito.
 - **Botón `PISTA`**, **`DESH.`** (deshacer exacto con historial de colas FIFO), **`NUEVA`** y **`LIMPIAR` (`GC16`)**.
+- **Panel de Configuración Rápida Kindle (`sk_quick`)**:
+  - Accesible desde el **botón de engranaje** junto a `MENÚ`, deslizando hacia abajo desde el borde superior o desde `AJUSTES` (brillo, luz cálida, tema `Claro`/`Oscuro`, modo avión y limpieza `GC16`).
+- **Modos de refresco e-ink**:
+  - **`GL16`** (por defecto): 16 niveles de gris suaves (*aspecto papel*).
+  - **`DU4 (4g)`**: 4 tonos de gris contrastados (en Kindles MTK como Paperwhite 5, donde la waveform `7` no está cargada, usa `WFM_GL16_FAST` con cuantización de 4 niveles).
+  - **`DU (B/N)`**: blanco y negro puro con trama ordenada Bayer `4×4` para máxima velocidad.
 - **Marcadores independientes y auto-guardado atómico** en `/mnt/us/games/kindle-tictactoe/.kindle_tictactoe_save`.
 - **Siempre en modo portrait**: adaptable a cualquier Kindle (`600×800`, `1072×1448`, `1236×1648`, `1860×2480`), con rotación `180°` opcional.
 
